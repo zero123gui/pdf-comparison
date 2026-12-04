@@ -7,19 +7,24 @@ from pdfdiff.relatorio import gera_html
 from pdfdiff.relatorio_assets import CSS
 
 
+LINHAS = r"<tr class='item'([^>]*)>(.*?)</tr>"
+
+
 def _item(tipo, pag_b, pag_r):
     return {"tipo": tipo, "pag_b": pag_b, "pag_b_fim": pag_b, "pag_r": pag_r, "pag_r_fim": pag_r,
-            "html": "texto", "frac": None if tipo == "removido" else 1.0}
+            "html": "texto", "html_b": None if tipo == "adicionado" else "texto <del>velho</del>",
+            "html_r": None if tipo == "removido" else "texto <ins>novo</ins>",
+            "frac": None if tipo == "removido" else 1.0}
 
 
 class TestLinkParaOsPdfs(unittest.TestCase):
-    """O card de cada diferença leva as páginas dos dois PDFs; o JS do relatório monta o link."""
+    """A linha de cada diferença leva as páginas dos dois PDFs; o JS do relatório monta o link."""
 
     def setUp(self):
         itens = [_item("adicionado", None, 5), _item("removido", 3, None), _item("modificado", 4, 7)]
         info = {"n_b": 10, "n_r": 10, "removidas": set(), "num_so_base": [], "num_so_rev": []}
         self.html = gera_html(SimpleNamespace(base="a.pdf", revisada="b.pdf"), itens, [], info)
-        self.cards = re.findall(r"<section class='item'([^>]*)>(.*?)</section>", self.html)
+        self.cards = re.findall(LINHAS, self.html)
 
     def test_cada_card_leva_so_as_paginas_que_existem(self):
         self.assertEqual(len(self.cards), 3)
@@ -85,19 +90,37 @@ class TestRelatorioNovo(unittest.TestCase):
             self.assertNotIn(trecho, self.html)
 
     def test_so_a_excecao_de_marcacao_e_sinalizada(self):
-        cards = dict(zip(("adicionado", "removido", "sem", "parcial"),
-                         [c for _, c in re.findall(r"<section class='item'([^>]*)>(.*?)</section>", self.html)]))
+        cards = dict(zip(("adicionado", "removido", "sem", "parcial"), [c for _, c in re.findall(LINHAS, self.html)]))
         self.assertNotIn("marcado em cor", cards["adicionado"])   # o esperado não ganha selo
         self.assertNotIn("flag", cards["removido"])
         self.assertIn("<span class='flag f-sem'>Sem cor</span>", cards["sem"])
-        self.assertIn("<span class='flag'>Cor parcial</span>", cards["parcial"])
+        self.assertIn("<span class='flag f-sem'>Cor parcial</span>", cards["parcial"])
+
+    def test_cor_parcial_nao_tem_filtro_proprio_e_conta_junto_com_sem_cor(self):
+        self.assertNotIn("data-fm='parcial'", self.html)
+        self.assertIn("<button class='alerta' data-fm='sem'", self.html)             # continua com o destaque de alerta
+        self.assertIn("Sem cor ou parcial <span class='num'>2</span>", self.html)   # 1 sem cor + 1 parcial
+        self.assertIn("(fm==='sem'&&e.dataset.marc==='parcial')", self.html)         # o JS mostra os dois no filtro
 
     def test_filtros_levam_a_contagem_e_o_aviso_de_lista_vazia(self):
         self.assertIn("data-ft='todos' aria-pressed='true'>Todos <span class='num'>4</span>", self.html)
         self.assertIn("data-ft='modificado' aria-pressed='false'>Modificados <span class='num'>2</span>", self.html)
-        self.assertIn("data-fm='sem' aria-pressed='false'>Sem cor <span class='num'>1</span>", self.html)
         self.assertIn("<span id='n' class='num'></span> de <span class='num'>4</span> itens", self.html)
         self.assertIn("<p class='vazio' id='vazio' hidden>Nenhum item com estes filtros.", self.html)
+
+    def test_tabela_poe_a_base_e_a_revisada_lado_a_lado(self):
+        adicionado, removido, modificado = (c for _, c in re.findall(LINHAS, self.html)[:3])
+        self.assertIn("<td class='c-b' data-rotulo='Base'><span class='pg'>p. 4</span>texto <del>velho</del></td>", modificado)
+        self.assertIn("<td class='c-r' data-rotulo='Revisada'><span class='pg'>p. 7</span>texto <ins>novo</ins></td>", modificado)
+        # onde a versão não tem o trecho, a célula diz isso em vez de ficar vazia
+        self.assertIn("<td class='c-b sem-lado' data-rotulo='Base'>Sem texto na base</td>", adicionado)
+        self.assertIn("<td class='c-r sem-lado' data-rotulo='Revisada'>Sem texto na revisada</td>", removido)
+        self.assertIn("<th class='c-b'>Base</th><th class='c-r'>Revisada</th>", self.html)
+
+    def test_visao_em_lista_continua_com_o_texto_misto(self):
+        self.assertIn("<td class='c-misto'>texto</td>", self.html)
+        self.assertIn("data-fv='tabela' aria-pressed='true'>Tabela</button>", self.html)
+        self.assertIn("data-fv='lista' aria-pressed='false'>Lista</button>", self.html)
 
     def test_sem_diferencas_diz_que_o_texto_e_o_mesmo(self):
         html = gera_html(SimpleNamespace(base="a.pdf", revisada="b.pdf"), [], [], self.info)

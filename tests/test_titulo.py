@@ -77,6 +77,19 @@ class TestTituloDoDocumento(unittest.TestCase):
         pdf = pdf_paginas(6, [(72, 90, ["ITA-001"]), (422, 100, ["Pagina {n} de {total}"])])
         self.assertEqual(self.compara(pdf, pdf)["totais"]["titulos"], {"base": None, "revisada": None})
 
+    def test_palavra_do_titulo_quebrada_com_hifen_volta_inteira(self):
+        pdf = pdf_paginas(6, [(72, 90, ["ITA-001"]), (162, 260, ["Instrucao de operacao da cen-", "tral"])])
+        self.assertEqual(self.compara(pdf, pdf)["totais"]["titulos"]["base"], "Instrucao de operacao da central")
+
+    def test_bordas_desenhadas_como_linhas_separam_o_titulo_dos_rotulos_vizinhos(self):
+        # um rótulo logo acima da borda, na célula ao lado, não entra no título (bordas em traços ou retângulos)
+        celulas = [(72, 90, ["ITA-001"]), (162, 260, ["Especificacao Funcional do", "Sistema Integrado"]),
+                   (422, 100, ["Pagina {n} de {total}"]), (422, 100, ["REVISAO 19"], 22)]
+        for bordas in ("linhas", "retangulos"):
+            with self.subTest(bordas=bordas):
+                pdf = pdf_paginas(6, celulas, bordas=bordas)
+                self.assertEqual(self.compara(pdf, pdf)["totais"]["titulos"]["base"], TITULO)
+
     def test_titulo_e_escapado_no_html(self):
         malicioso = "<b>Titulo</b> & <script>alert(1)</script>"
         pdf = pdf_paginas(6, [(72, 300, [malicioso]), (372, 100, ["Pagina {n} de {total}"])])

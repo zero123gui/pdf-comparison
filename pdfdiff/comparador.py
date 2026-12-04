@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from .cabecalho import remove_repetidas, titulo_do_cabecalho
 from .comparacao import compara, marcacao
 from .extracao import extrai_linhas
-from .paragrafos import monta_paragrafos, prepara
+from .hifenizacao import vocabulario
+from .paragrafos import monta_paragrafos, prepara, resolve_hifenizacao
 from .relatorio import gera_html, rotulo_do_titulo
 
 
@@ -30,12 +31,14 @@ def processa(caminho, workers, ignorar):
     """
     n, linhas = extrai_linhas(caminho, workers)
     linhas = [l for l in linhas if l["pagina"] > ignorar]
-    titulo = titulo_do_cabecalho(linhas, n - ignorar)  # antes de o cabeçalho ser descartado
-    linhas, removidas = remove_repetidas(linhas, n - ignorar)
+    corpo, removidas = remove_repetidas(linhas, n - ignorar)
     # a numeração de passo fica em coluna própria e muda de posição entre as versões:
     # sai do fluxo de texto e é comparada em separado
     numeros = []
-    paragrafos = prepara(monta_paragrafos(linhas, numeros))
+    paragrafos = prepara(monta_paragrafos(corpo, numeros))
+    # o título vem do cabeçalho (as linhas ainda com ele); o corpo diz se um hífen de fim de linha é do vocábulo
+    vocab = vocabulario(t for p in paragrafos for k, t in enumerate(p["tokens"]) if k not in p["quebras"])
+    titulo = titulo_do_cabecalho(linhas, n - ignorar, vocab)
     return n, paragrafos, removidas, numeros, titulo
 
 
@@ -106,6 +109,7 @@ def comparar_pdfs(base, revisada, ignorar_paginas=0, somente_marcados=False, wor
     avisa("Lendo a versão revisada", 0.40)
     n_r, texto_r, rem_r, num_r, titulo_r = _le_pdf(revisada, nome_revisada, workers, ignorar_paginas)
     avisa("Comparando os textos", 0.80)
+    resolve_hifenizacao(texto_b, texto_r)  # palavra quebrada numa versão e inteira na outra não é diferença
     itens, colorido_igual = compara(texto_b, texto_r)
     if somente_marcados:
         itens = [i for i in itens if marcacao(i) == "marcado"]

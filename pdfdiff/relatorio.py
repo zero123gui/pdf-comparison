@@ -41,24 +41,74 @@ def _grupo(atributo, opcoes, rotulo):
 
     Parâmetros:
         atributo: o `data-` que identifica o filtro («ft» ou «fm»), lido pelo JavaScript do relatório.
-        opcoes: [(valor, texto, quantidade, ligado, alerta)], um botão por opção.
+        opcoes: [(valor, texto, quantidade, ligado, alerta)], um botão por opção; sem quantidade (None), o
+            botão não mostra número.
         rotulo: o nome do grupo, para leitores de tela.
     """
     botoes = "".join(
-        "<button%s data-%s='%s' aria-pressed='%s'>%s <span class='num'>%d</span></button>" % (
+        "<button%s data-%s='%s' aria-pressed='%s'>%s%s</button>" % (
             " class='%s'" % " ".join(c for c, ativo in (("on", ligado), ("alerta", alerta)) if ativo)
             if ligado or alerta else "",
-            atributo, valor, "true" if ligado else "false", texto, n)
+            atributo, valor, "true" if ligado else "false", texto,
+            "" if n is None else " <span class='num'>%d</span>" % n)
         for valor, texto, n, ligado, alerta in opcoes)
     return "<div class='seg' role='group' aria-label='%s'>%s</div>" % (rotulo, botoes)
+
+
+def _faixa(ini, fim):
+    """O número da página ou o intervalo de páginas: «12» ou «12–14»."""
+    return "%d" % ini if not fim or fim == ini else "%d–%d" % (ini, fim)
+
+
+def _linha(k, it):
+    """A linha da tabela de uma diferença.
+
+    Cada linha tem as células da tabela (número, tipo, base, revisada, link) e duas que só a visão em lista usa
+    (as páginas e o texto misto, com base e revisada juntas); o CSS mostra um conjunto ou o outro.
+
+    Parâmetros:
+        k: o número do item (a partir de 1).
+        it: a diferença (veja «Item» em `pdfdiff`).
+    """
+    m = marcacao(it)
+    pags = []
+    if it["pag_b"]:
+        pags.append("Base p. " + _faixa(it["pag_b"], it.get("pag_b_fim")))
+    if it["pag_r"]:
+        pags.append("Revisada p. " + _faixa(it["pag_r"], it.get("pag_r_fim")))
+    # só a exceção é sinalizada: «marcado em cor» é o esperado e já está no filtro
+    sinal = {"sem": "<span class='flag f-sem'>Sem cor</span>", "parcial": "<span class='flag f-sem'>Cor parcial</span>",
+             "marcado": "", "n/a": ""}[m]
+    # primeira página de cada lado; quando o relatório é aberto pelo servidor, o JS usa estes
+    # números para ligar o link «Ver nos PDFs» (o arquivo baixado ou da linha de comando não tem PDFs)
+    paginas = "".join(" data-%s='%d'" % (chave, it[campo])
+                      for chave, campo in (("pb", "pag_b"), ("pr", "pag_r")) if it[campo])
+
+    def lado(classe, rotulo, texto, pag, pag_fim):
+        """A célula de uma versão: a página e o trecho, ou o aviso de que a versão não tem o trecho."""
+        if texto is None:
+            return "<td class='%s sem-lado' data-rotulo='%s'>Sem texto na %s</td>" % (classe, rotulo, rotulo.lower())
+        return "<td class='%s' data-rotulo='%s'><span class='pg'>p. %s</span>%s</td>" % (
+            classe, rotulo, _faixa(pag, pag_fim), texto)
+
+    return ("<tr class='item' data-tipo='%s' data-marc='%s'%s><td class='c-n'>#%d</td>"
+            "<td class='c-tipo'><span class='tipo t-%s'>%s%s</span>%s</td><td class='c-pags'>%s</td>%s%s"
+            "<td class='c-misto'>%s</td>"
+            "<td class='c-ver'><a class='ver' target='_blank' rel='noopener' hidden>%sVer nos PDFs</a></td></tr>" % (
+                it["tipo"], m, paginas, k, it["tipo"], ICONES[it["tipo"]], ROTULO_TIPO[it["tipo"]], sinal,
+                " · ".join(pags),
+                lado("c-b", "Base", it.get("html_b"), it["pag_b"], it.get("pag_b_fim")),
+                lado("c-r", "Revisada", it.get("html_r"), it["pag_r"], it.get("pag_r_fim")),
+                it["html"], ICONES["lado_a_lado"]))
 
 
 def gera_html(args, itens, colorido_igual, info):
     """Monta o relatório: um arquivo HTML autônomo (CSS e JavaScript embutidos, sem nada de fora).
 
     Mostra o título do documento (se foi achado), os arquivos comparados, os filtros por tipo e por marcação em
-    cor e um card por diferença. O link «Ver nos PDFs» de cada card nasce escondido; o JavaScript do relatório o
-    mostra só quando o endereço é o do servidor.
+    cor e uma linha por diferença, numa tabela com a base e a revisada lado a lado. O botão «Lista» (e a tela
+    estreita) transforma cada linha num card com o texto misto. O link «Ver nos PDFs» de cada linha nasce
+    escondido; o JavaScript do relatório o mostra só quando o endereço é o do servidor.
 
     Parâmetros:
         args: objeto com `base` e `revisada`, os nomes dos arquivos.
@@ -71,8 +121,8 @@ def gera_html(args, itens, colorido_igual, info):
         O HTML, como texto.
     """
     c = Counter(i["tipo"] for i in itens)
-    sem = sum(1 for i in itens if i["tipo"] != "removido" and marcacao(i) == "sem")
-    parcial = sum(1 for i in itens if marcacao(i) == "parcial")
+    # «sem cor» e «cor parcial» formam um só filtro: nos dois o revisor pode ter esquecido de marcar
+    sem = sum(1 for i in itens if marcacao(i) in ("sem", "parcial"))
     marcados = sum(1 for i in itens if marcacao(i) == "marcado")
     titulo = ("%s entre as duas versões" % _plural(len(itens), "diferença", "diferenças")) if itens \
         else "Nenhuma diferença entre as duas versões"
@@ -98,40 +148,28 @@ def gera_html(args, itens, colorido_igual, info):
                            ("removido", "Removidos", c["removido"], False, False),
                            ("modificado", "Modificados", c["modificado"], False, False)], "Tipo de diferença"))
     h.append(_grupo("fm", [("marcado", "Marcado em cor", marcados, True, False),
-                           ("parcial", "Cor parcial", parcial, False, False),
-                           ("sem", "Sem cor", sem, False, sem > 0),
+                           ("sem", "Sem cor ou parcial", sem, False, sem > 0),
                            ("todas", "Qualquer marcação", len(itens), False, False)], "Marcação em cor"))
+    h.append(_grupo("fv", [("tabela", "Tabela", None, True, False), ("lista", "Lista", None, False, False)],
+                    "Visualização"))
     h.append("<p class='total'><span id='n' class='num'></span> de <span class='num'>%d</span> itens</p></div>" % len(itens))
+    h.append("<table class='itens sem-ver'><thead><tr><th class='c-n'>#</th><th class='c-tipo'>Tipo</th>"
+             "<th class='c-b'>Base</th><th class='c-r'>Revisada</th>"
+             "<th class='c-ver'><span class='so-leitor'>Ver nos PDFs</span></th></tr></thead><tbody>")
     for k, it in enumerate(itens, 1):
-        m = marcacao(it)
-        def faixa(ini, fim):
-            """O número da página ou o intervalo de páginas do item: «12» ou «12–14»."""
-            return "%d" % ini if not fim or fim == ini else "%d–%d" % (ini, fim)
-        pags = []
-        if it["pag_b"]:
-            pags.append("Base p. " + faixa(it["pag_b"], it.get("pag_b_fim")))
-        if it["pag_r"]:
-            pags.append("Revisada p. " + faixa(it["pag_r"], it.get("pag_r_fim")))
-        # só a exceção é sinalizada: «marcado em cor» é o esperado e já está no filtro
-        sinal = {"sem": "<span class='flag f-sem'>Sem cor</span>", "parcial": "<span class='flag'>Cor parcial</span>",
-                 "marcado": "", "n/a": ""}[m]
-        # primeira página de cada lado; quando o relatório é aberto pelo servidor, o JS usa estes
-        # números para ligar o link «Ver nos PDFs» (o arquivo baixado ou da linha de comando não tem PDFs)
-        paginas = "".join(" data-%s='%d'" % (chave, it[campo])
-                          for chave, campo in (("pb", "pag_b"), ("pr", "pag_r")) if it[campo])
-        h.append("<section class='item' data-tipo='%s' data-marc='%s'%s><header><span class='n'>#%d</span>"
-                 "<span class='tipo t-%s'>%s%s</span><span class='pags'>%s</span>%s"
-                 "<a class='ver' target='_blank' rel='noopener' hidden>%sVer nos PDFs</a></header><p>%s</p></section>" % (
-                     it["tipo"], m, paginas, k, it["tipo"], ICONES[it["tipo"]], ROTULO_TIPO[it["tipo"]],
-                     " · ".join(pags), sinal, ICONES["lado_a_lado"], it["html"]))
+        h.append(_linha(k, it))
+    h.append("</tbody></table>")
     h.append("<p class='vazio' id='vazio' hidden>%s</p>" % (
         "Nenhum item com estes filtros. Use «Qualquer marcação» para ver todos." if itens
         else "O texto das duas versões é o mesmo."))
     h.append("<details><summary>Como ler este relatório</summary>"
              "<p>Por padrão aparecem só os itens marcados em cor na versão revisada. «Qualquer marcação» mostra também "
-             "os sem cor e as remoções (texto removido não pode estar colorido).</p>"
-             "<dl><dt>Sem cor <span class='num'>%d</span></dt>"
-             "<dd>O texto mudou entre as versões, mas não está marcado na revisada: vale conferir.</dd>"
+             "os sem cor e as remoções (texto removido não pode estar colorido). Na tabela, a base fica à esquerda "
+             "(o texto removido, riscado) e a revisada à direita (o texto novo, em destaque); «Lista» mostra os dois "
+             "juntos num só texto.</p>"
+             "<dl><dt>Sem cor ou parcial <span class='num'>%d</span></dt>"
+             "<dd>O texto mudou entre as versões, mas não está marcado na revisada, ou só em parte (menos da metade "
+             "das palavras novas): vale conferir.</dd>"
              "<dt>Coloridos sem diferença <span class='num'>%d</span></dt>"
              "<dd>Texto marcado em cor que é idêntico à base (marcação herdada de revisões anteriores).</dd></dl></details>" % (
                  sem, len(colorido_igual)))

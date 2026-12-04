@@ -20,6 +20,22 @@ def _borda_horizontal(regras, y0, y1, x0, x1):
     return any(y0 - 1 <= y <= y1 + 1 and rx0 <= x1 and rx1 >= x0 for rx0, rx1, y in regras["h"])
 
 
+def _borda_vertical_entre(regras, a, b):
+    """Há uma borda vertical de tabela entre os segmentos `a` e `b`, que não se sobrepõem na horizontal?
+
+    A borda tem de cruzar a faixa de altura que vai do topo do mais alto à base do mais baixo: um rótulo logo
+    acima da borda (a primeira linha de uma célula) também fica separado da célula vizinha.
+    """
+    if a["x1"] <= b["x0"]:
+        xa, xb = a["x1"], b["x0"]
+    elif b["x1"] <= a["x0"]:
+        xa, xb = b["x1"], a["x0"]
+    else:
+        return False
+    topo, base = min(a["top"], b["top"]), max(a["bottom"], b["bottom"])
+    return any(xa - 1 <= x <= xb + 1 and y0 <= base and y1 >= topo for x, y0, y1 in regras["v"])
+
+
 def divide_segmentos(linhas_pag):
     """Divide cada linha em segmentos: corta onde o vão entre duas palavras passa de VAO_COLUNA (colunas sem borda)
     ou onde há uma borda vertical de tabela entre elas (células).
@@ -47,8 +63,8 @@ def agrupa_blocos(segs, regras):
     """Liga os segmentos empilhados na mesma coluna em blocos (uma célula ou um trecho de texto).
 
     Um segmento entra no bloco acima dele se começa abaixo da última linha do bloco, a menos de 1,5 altura de
-    linha, sem borda horizontal de tabela no meio, e se está alinhado a ele na horizontal (sobreposição, margem
-    parecida ou uma continuação que volta ao recuo).
+    linha, sem borda horizontal de tabela no meio nem borda vertical entre os dois (outra célula), e se está
+    alinhado a ele na horizontal (sobreposição, margem parecida ou uma continuação que volta ao recuo).
 
     Parâmetros:
         segs: segmentos de uma página.
@@ -67,7 +83,7 @@ def agrupa_blocos(segs, regras):
             # empilhado de verdade: começa abaixo da linha anterior (senão é coluna vizinha)
             if s["top"] - u["top"] <= 0.5 * h or dv > 1.5 * h or dv < -1:
                 continue
-            if _borda_horizontal(regras, u["bottom"], s["top"], s["x0"], s["x1"]):
+            if _borda_horizontal(regras, u["bottom"], s["top"], s["x0"], s["x1"]) or _borda_vertical_entre(regras, u, s):
                 continue
             ov = min(s["x1"], u["x1"]) - max(s["x0"], u["x0"])
             # recuo deslocado: a continuação volta à margem, à esquerda da linha anterior

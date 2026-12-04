@@ -14,6 +14,7 @@ Etapas, na ordem em que `comparador.comparar_pdfs` as executa (um módulo por et
     cabecalho         acha o título do documento e descarta os cabeçalhos e rodapés que se repetem
     layout            palavras -> segmentos -> blocos (células, colunas) -> ordem de leitura
     paragrafos        blocos -> parágrafos; normaliza o texto e tira o sumário
+    hifenizacao       decide se o hífen de fim de linha é do vocábulo ou da quebra (usada por paragrafos e cabecalho)
     comparacao        alinha os parágrafos e faz o diff palavra a palavra -> itens (as diferenças)
     relatorio         itens -> página HTML (o CSS, o JavaScript e os ícones ficam em relatorio_assets)
     comparador        junta as etapas (a API pública) e avisa o andamento
@@ -33,8 +34,10 @@ partir do canto superior esquerdo da página:
                 chave e frac_cor
     Item        uma diferença entre as versões: tipo ("adicionado", "removido" ou "modificado"),
                 pag_b / pag_b_fim e pag_r / pag_r_fim (primeira e última página em cada versão; None onde o
-                trecho não existe), html (o trecho com <ins> e <del> e um pouco de contexto) e frac (a fração
-                das palavras inseridas que está em cor; None se não há inserção)
+                trecho não existe), html (o trecho com <ins> e <del> e um pouco de contexto), html_b e html_r
+                (o mesmo trecho em cada versão: só a base, com <del>, e só a revisada, com <ins>; None onde o
+                trecho não existe) e frac (a fração das palavras inseridas que está em cor; None se não há
+                inserção)
 """
 
 from .comparador import ErroComparacao, comparar_pdfs

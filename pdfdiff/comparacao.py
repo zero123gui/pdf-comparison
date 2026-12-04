@@ -82,7 +82,8 @@ def _itens_do_bloco(base, rev):
     """Faz o diff palavra a palavra de um trecho que difere e devolve um item por grupo de mudanças.
 
     Mudanças separadas por poucas palavras iguais (até 2 x CONTEXTO) formam um só item. O HTML do item traz
-    CONTEXTO palavras de cada lado, o texto inserido em <ins> e o removido em <del>. Se só mudou a quebra de
+    CONTEXTO palavras de cada lado, o texto inserido em <ins> e o removido em <del>; o item traz também cada
+    versão sozinha (`html_b` com o removido, `html_r` com o inserido). Se só mudou a quebra de
     linha ou de parágrafo, não há item.
 
     Parâmetros:
@@ -118,34 +119,44 @@ def _itens_do_bloco(base, rev):
         g = [k for k in g]
         while ops[g[-1]][0] == "equal":
             g.pop()
-        partes, ins_cor, ins_tot = [], 0, 0
+        # `partes` é o texto misto (a revisada, com o removido riscado); `partes_b` e `partes_r` são cada
+        # versão sozinha, para a tabela lado a lado
+        partes, partes_b, partes_r, ins_cor, ins_tot = [], [], [], 0, 0
         tem_ins = tem_del = False
         pags_b, pags_r = [], []
         k0 = g[0]
         if k0 > 0 and ops[k0 - 1][0] == "equal":
             _, a, b, c, d = ops[k0 - 1]
-            ini = max(c, d - CONTEXTO)
-            partes.append(("… " if ini > c or k0 - 1 > 0 else "") + _texto(rt, ri, ini, d))
+            ini, ini_b, mais = max(c, d - CONTEXTO), max(a, b - CONTEXTO), k0 - 1 > 0
+            partes_r.append(("… " if ini > c or mais else "") + _texto(rt, ri, ini, d))
+            partes.append(partes_r[-1])
+            partes_b.append(("… " if ini_b > a or mais else "") + _texto(bt, bi, ini_b, b))
         for k in g:
             op, i1, i2, j1, j2 = ops[k]
             if op == "equal":
                 partes.append(_texto(rt, ri, j1, j2))
+                partes_b.append(_texto(bt, bi, i1, i2))
+                partes_r.append(partes[-1])
                 continue
             if i2 > i1:
                 tem_del = True
                 pags_b += bp[i1:i2]
-                partes.append("<del>%s</del>" % _texto(bt, bi, i1, i2))
+                partes_b.append("<del>%s</del>" % _texto(bt, bi, i1, i2))
+                partes.append(partes_b[-1])
             if j2 > j1:
                 tem_ins = True
                 pags_r += rp[j1:j2]
-                partes.append("<ins>%s</ins>" % _texto(rt, ri, j1, j2))
+                partes_r.append("<ins>%s</ins>" % _texto(rt, ri, j1, j2))
+                partes.append(partes_r[-1])
                 ins_tot += j2 - j1
                 ins_cor += sum(rc[j1:j2])
         kf = g[-1] + 1
         if kf < len(ops) and ops[kf][0] == "equal":
             _, a, b, c, d = ops[kf]
-            fim = min(d, c + CONTEXTO)
-            partes.append(_texto(rt, ri, c, fim) + (" …" if fim < d or kf < len(ops) - 1 else ""))
+            fim, fim_b, mais = min(d, c + CONTEXTO), min(b, a + CONTEXTO), kf < len(ops) - 1
+            partes_r.append(_texto(rt, ri, c, fim) + (" …" if fim < d or mais else ""))
+            partes.append(partes_r[-1])
+            partes_b.append(_texto(bt, bi, a, fim_b) + (" …" if fim_b < b or mais else ""))
         # página de referência da outra versão (para itens de um lado só)
         ref = ops[g[0]]
         if not pags_b and bp:
@@ -161,6 +172,9 @@ def _itens_do_bloco(base, rev):
                       "pag_r": None if tipo == "removido" else pag_r,
                       "pag_r_fim": pag_r_fim,
                       "html": " ".join(partes),
+                      # cada versão sozinha; None onde o trecho não existe (adicionado não tem base)
+                      "html_b": None if tipo == "adicionado" else " ".join(partes_b),
+                      "html_r": None if tipo == "removido" else " ".join(partes_r),
                       "frac": (ins_cor / ins_tot) if ins_tot else None})
     return itens
 
