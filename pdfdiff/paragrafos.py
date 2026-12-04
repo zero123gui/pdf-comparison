@@ -4,6 +4,7 @@
 import re
 from collections import Counter
 
+from . import hifenizacao as hifen
 from .layout import agrupa_blocos, divide_segmentos, ordem_leitura
 
 
@@ -16,10 +17,12 @@ INICIO_ITEM = re.compile(r"^(\s*[•\-–▪●○◦]\s|\d+(\.\d+)+[.)]?\s|\d+[
 def _junta(atual, palavras):
     """Acrescenta palavras ao parágrafo, unindo a palavra que foi quebrada com hífen no fim da linha.
 
-    O hífen é mantido: no Word ele é do próprio vocábulo («pré-requisitos»), não de hifenização.
+    A palavra une-se com o hífen («opera-ção»). Se a continuação começa em minúscula, o hífen pode ser só da
+    quebra de linha (hifenização automática do Word), então a grafia sem ele fica em `quebras`, que
+    `resolve_hifenizacao` usa depois para decidir entre as duas.
 
     Parâmetros:
-        atual: o parágrafo em montagem (`palavras` é alterada).
+        atual: o parágrafo em montagem (`palavras` e `quebras` são alteradas).
         palavras: [(texto, colorido)] a acrescentar.
     """
     pal = list(palavras)
@@ -27,7 +30,10 @@ def _junta(atual, palavras):
         ant, cor_ant = atual["palavras"][-1]
         if len(ant) > 1 and ant.endswith("-") and ant[-2].isalnum():
             atual["palavras"].pop()
-            # o hífen é mantido: no Word ele é do próprio vocábulo ("pré-requisitos"), não de hifenização
+            cont = pal[0][0]
+            # minúscula, ou texto todo em maiúsculas («TUR-» / «NO»); «Itaipu-» / «Binacional» é palavra composta
+            if cont[:1].islower() or (cont[:1].isupper() and ant[:-1].isupper() and cont.isupper()):
+                atual.setdefault("quebras", {})[len(atual["palavras"])] = ant[:-1] + cont
             pal[0] = (ant + pal[0][0], cor_ant or pal[0][1])
     atual["palavras"].extend(pal)
 
@@ -135,4 +141,27 @@ def prepara(paragrafos):
         p["cores"] = [c for _, c in pal]
         p["chave"] = " ".join(p["tokens"])
         p["frac_cor"] = sum(p["cores"]) / len(p["cores"]) if p["cores"] else 0.0
+        # palavras quebradas no fim da linha: posição do token -> grafia sem o hífen (a do sumário pode ter sido cortada)
+        p["quebras"] = {k: _norm_token(sem) for k, sem in p.get("quebras", {}).items() if k < len(p["tokens"])}
     return [p for p in paragrafos if p["chave"].strip()]
+
+
+def resolve_hifenizacao(*documentos):
+    """Decide, nas palavras quebradas no fim da linha, se o hífen fica ou sai.
+
+    Um hífen de fim de linha tanto pode ser do vocábulo («pré-requisitos») quanto da hifenização automática
+    («opera-» / «ção»), e só o texto das duas versões diz qual. Mantém o hífen se a palavra com hífen aparece
+    inteira (sem quebra) em algum ponto de qualquer dos documentos; senão a palavra volta inteira. Assim «con-»
+    / «siderados» numa versão e «considerados» na outra não viram diferença. Os parágrafos são alterados no
+    lugar (`tokens` e `chave`).
+
+    Parâmetros:
+        documentos: as listas de parágrafos de `prepara` (base e revisada).
+    """
+    todos = [p for doc in documentos for p in doc]
+    vocab = hifen.vocabulario(t for p in todos for k, t in enumerate(p["tokens"]) if k not in p["quebras"])
+    for p in todos:
+        if p["quebras"]:
+            for k, sem in p["quebras"].items():
+                p["tokens"][k] = hifen.escolhe(p["tokens"][k], sem, vocab)
+            p["chave"] = " ".join(p["tokens"])

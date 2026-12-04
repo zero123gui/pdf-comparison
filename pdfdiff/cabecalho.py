@@ -4,6 +4,7 @@ comparação, e lê delas o título do documento.
 import re
 from collections import Counter
 
+from . import hifenizacao as hifen
 from .layout import agrupa_blocos, divide_segmentos
 
 
@@ -55,7 +56,25 @@ TITULO_MIN_LETRAS = 8   # menos que isso é código ou sigla («ITAB»), não t�
 TITULO_MAX = 200
 
 
-def titulo_do_cabecalho(linhas, n_paginas):
+def _texto_do_bloco(bloco, vocab):
+    """O texto de um bloco do cabeçalho, com as palavras quebradas no fim da linha («CEN-» / «TRAL») unidas.
+
+    Parâmetros:
+        bloco: um bloco de `agrupa_blocos`.
+        vocab: palavras do documento que não foram quebradas (veja `hifenizacao.vocabulario`); decide se o
+            hífen fica («ITAIPU-» / «BINACIONAL») ou sai («CEN-» / «TRAL»).
+    """
+    palavras = [w for s in bloco["segs"] for w, _ in s["palavras"]]
+    saida = []
+    for w in palavras:
+        if saida and len(saida[-1]) > 1 and saida[-1].endswith("-") and saida[-1][-2].isalnum() and w[:1].isalnum():
+            saida[-1] = hifen.escolhe(saida[-1] + w, saida[-1][:-1] + w, vocab)
+        else:
+            saida.append(w)
+    return " ".join(saida)
+
+
+def titulo_do_cabecalho(linhas, n_paginas, vocab=frozenset()):
     """Título do documento, lido do cabeçalho que se repete nas páginas; None se não achar.
 
     Heurística: dos blocos (células) do topo da página que aparecem em muitas páginas, o título é o de mais
@@ -65,6 +84,8 @@ def titulo_do_cabecalho(linhas, n_paginas):
     Parâmetros:
         linhas: linhas das páginas, ainda com o cabeçalho (veja «Linha» em `pdfdiff`).
         n_paginas: quantas páginas foram lidas, para calcular a repetição mínima.
+        vocab: palavras do corpo do documento que não foram quebradas no fim da linha, para unir o título que
+            quebrou uma palavra com hífen; sem ele toda quebra de linha com hífen é desfeita.
 
     Devolve:
         O título (até TITULO_MAX caracteres) ou None.
@@ -77,7 +98,7 @@ def titulo_do_cabecalho(linhas, n_paginas):
     for ls in por_pagina.values():
         vistos = set()
         for b in agrupa_blocos(divide_segmentos(ls), ls[0]["regras"]):
-            texto = re.sub(r"\s+", " ", PAGINACAO.sub(" ", " ".join(w for s in b["segs"] for w, _ in s["palavras"])))
+            texto = re.sub(r"\s+", " ", PAGINACAO.sub(" ", _texto_do_bloco(b, vocab)))
             texto = texto.strip(" -–—|·:;,")
             chave = _normaliza_linha(texto)
             if sum(c.isalpha() for c in texto) < TITULO_MIN_LETRAS:

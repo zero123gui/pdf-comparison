@@ -21,6 +21,7 @@ pdf-comparison/
 │   ├── cabecalho.py       # cabeçalho/rodapé repetidos e título do documento
 │   ├── layout.py          # segmentos, blocos (células, colunas) e ordem de leitura
 │   ├── paragrafos.py      # blocos -> parágrafos; normalização e sumário
+│   ├── hifenizacao.py     # hífen de fim de linha: do vocábulo ou da quebra de linha
 │   ├── comparacao.py      # alinhamento dos parágrafos e diff palavra a palavra -> itens
 │   ├── relatorio.py       # itens -> página HTML
 │   ├── relatorio_assets.py  # CSS, JavaScript e ícones do relatório
@@ -172,7 +173,8 @@ itens ─ relatorio ─> HTML autônomo
 Em detalhe:
 
 1. **Extração** (`extracao.py`): lê as páginas em paralelo (um processo por lote) e devolve, para cada linha, as
-   palavras com a cor e a posição, mais as bordas de tabela (retângulos finos) da página.
+   palavras com a cor e a posição, mais as bordas de tabela (retângulos finos e traços retos) da página. Espaços
+   «soltos», que o Word deixa por cima das letras e partiriam uma palavra ao meio, são descartados.
 2. **Cabeçalho** (`cabecalho.py`): uma linha da margem (15% do topo ou da base) que se repete em 30% das páginas é
    cabeçalho ou rodapé e sai. O **título** é o bloco de mais texto do topo que se repete, sem o «Página N de M»
    (blocos com menos de 8 letras, como códigos e siglas, não contam). É uma heurística: confira com o seu documento.
@@ -182,14 +184,20 @@ Em detalhe:
    diferença falsa.
 4. **Parágrafos** (`paragrafos.py`): cada bloco vira parágrafo; um parágrafo pode continuar na página seguinte.
    No sumário, o texto é cortado no pontilhado e o número de página é descartado. A numeração de passo solta
-   (8.4.1.1) sai do fluxo e é comparada em separado.
+   (8.4.1.1) sai do fluxo e é comparada em separado. Palavra quebrada com hífen no fim da linha («con-» / «siderados»)
+   volta inteira, a não ser que a palavra com hífen exista no texto («pré-requisitos»): o vocabulário das duas
+   versões decide (`hifenizacao.py`), então a hifenização automática de uma versão não vira diferença na outra.
 5. **Comparação** (`comparacao.py`): alinha os parágrafos iguais e, nos trechos que diferem, faz o diff palavra a
    palavra do texto achatado. Cada grupo de mudanças vira um item (adicionado, removido ou modificado), com um pouco
    de contexto e as páginas nas duas versões. O item é «marcado em cor» se ao menos metade das palavras novas está
    em cor na revisada.
-6. **Relatório** (`relatorio.py`): um HTML autônomo, com filtros por tipo e por marcação e um card por diferença.
+6. **Relatório** (`relatorio.py`): um HTML autônomo, com filtros por tipo e por marcação em cor e uma tabela com a
+   base e a revisada lado a lado (uma linha por diferença). O botão «Lista» e a tela estreita mostram cada diferença
+   como um card, com o texto das duas versões juntas. O filtro «Sem cor ou parcial» reúne o que não está marcado em
+   cor ou está só em parte.
 
-Ignorado de propósito: diferença só de espaçamento ("d uração" x "duração"), número de página do
+Ignorado de propósito: diferença só de espaçamento ("d uração" x "duração"), de hifenização de fim de linha
+("con-siderados" x "considerados"), número de página do
 sumário e numeração de passo solta (8.4.1.1), que é comparada em separado.
 
 Limitações conhecidas: só compara texto (imagens não); tabelas são lidas célula a célula, mas não
@@ -216,7 +224,8 @@ python -m unittest tests.integracao_pdfs_reais  # com PDFs reais (veja abaixo), 
 | --- | --- |
 | `tests/test_servidor.py` | Rotas, envio, limites e fila, comparação completa, PDFs guardados e página lado a lado, tempo limite, expiração e o encerramento dos processos (esses, só no Linux) |
 | `tests/test_relatorio.py` | O HTML do relatório: cards, filtros, link «Ver nos PDFs», nada vindo de fora, tokens de cor iguais aos da página |
-| `tests/test_titulo.py` | A leitura do título no cabeçalho, com PDFs sintéticos |
+| `tests/test_titulo.py` | A leitura do título no cabeçalho, com PDFs sintéticos (inclusive título com palavra quebrada no fim da linha e bordas desenhadas como linhas retas) |
+| `tests/test_hifenizacao.py` | Hífen de fim de linha (do vocábulo ou da quebra: não vira diferença), os trechos lado a lado de cada item e os espaços soltos do Word |
 | `tests/test_pacote.py` | Os pontos de entrada (`pdf_diff.py`, `pdfdiff`) e que tudo tem docstring |
 | `tests/integracao_pdfs_reais.py` | O relatório do servidor é idêntico, byte a byte, ao da linha de comando, com PDFs reais |
 
